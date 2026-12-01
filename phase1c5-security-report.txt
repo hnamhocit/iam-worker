@@ -1,0 +1,90 @@
+Phase 1C.5 — Security Completion (2026-12-01)
+Baseline: phase1-compatibility-report.txt. This is a targeted completion, not a repeated schema audit.
+
+CHANGES
+- IAM Web's email administrator fallback, synthetic default roles and global-permission borrowing were removed.
+- Worker and Web now carry byte-identical identity, permission, administrator-membership, UserInfo resolution and code-exchange policy modules. A regression compares the independent runtime copies when both checkouts are present (executed and passed here; skipped for a standalone Worker checkout).
+- Application permissions require exact iam_user_roles.app_id equality AND an iam_roles definition with the same app_id. Permissions are read only for those exact role IDs. No unscoped alias lookup, implicit member/viewer privileges or implicit wildcard is added. The optional primary role field is omitted when unassigned, preserving the SDK string contract. Global roles are resolved only by explicit internal app_id=NULL management calls, and do not automatically grant application permissions.
+- Empty trusted membership returns no roles/permissions. Missing, mismatched or unavailable trusted definitions/grants fail closed (503), instead of falling back to static roles or JWT profile data.
+- Worker global permission management no longer returns static built-in permissions on database failures. Global assignment/update/deletion validates that the referenced definitions belong to the global scope and cannot mutate application roles through global APIs.
+- Both UserInfo handlers require a current Auth Admin identity matching the signed subject, normal authenticated role, non-anonymous account and no active ban/deletion. Malformed ban state is denied. Account lookup outage is 503; absent/revoked identity is 401. Claims remain cryptographically validated first.
+- Both code exchanges recheck the account immediately before atomic consumption and again before signing. Revocation or a lookup outage cannot mint a token, including a revocation occurring during code consumption. A failed final check may leave the code consumed; the caller must restart authorization.
+- Web authorization actions also check the current account before creating a code. Both administrative guards recheck the current account and resolve trusted global role definitions/permissions before accepting admin membership.
+- UserInfo checks current app status and OAuth classification; disabled or non-OAuth applications are denied even if an older token still has a valid signature. Both handlers use no-store responses and consistent failure behavior. Email/profile metadata never authorizes access.
+- Unsupported desktop add/update/delete server actions fail immediately with a temporary-unavailability error, before authentication or database calls; no user_apps query remains.
+- Automated app-request approval fails immediately. Generic request updates cannot bypass the block by setting approved status or a client binding. Submission, listing, rejection, ordinary updates and deletion remain available. Blog counter atomicity was left deferred.
+
+NEXT.JS ADVISORY AND PATCH
+- IAM Web upgraded from exact next@16.4.2 to exact next@16.4.5. Installed version and lock resolution verified. Only package.json and the Next/@next runtime lock entries changed for the dependency patch (11 lock lines replaced); React/React DOM remain 19.3.0 and satisfy the unchanged ^19 peer range. Node requirement remains >=20.9.0.
+- npm's public bulk-advisory endpoint returned seven Moderate advisories applying to 16.4.2, all ending at 16.4.4:
+  GHSA-mfr8-8qww-v76h (root-parameter cache disclosure)
+  GHSA-vc7v-qv4w-wrv8 (nested-cache disclosure)
+  GHSA-rhh4-g77r-r9qj (binary-argument cache disclosure/poisoning)
+  GHSA-vvgp-ww4w-46vf (shared-shell cache poisoning)
+  GHSA-pc58-hwjq-p385 (compressed-response framing)
+  GHSA-f3mh-rxg3-f5g2 (Edge HttpOnly-cookie disclosure)
+  GHSA-7qx7-33qx-rqx2 (image SVG rejection bypass)
+- A separate patched-only query for next@16.4.5 returned zero applicable advisories. The initial query also included the installed React and React DOM versions and returned no advisories for them. This is a point-in-time check of those packages, not a full transitive dependency audit.
+- Primary sources inspected:
+  https://nextjs.org/blog/november-2026-security-release
+  https://github.com/vercel/next.js/releases/tag/v16.4.5
+  https://github.com/vercel/next.js/security/advisories/GHSA-mfr8-8qww-v76h
+  https://github.com/vercel/next.js/security/advisories/GHSA-f3mh-rxg3-f5g2
+  POST https://registry.npmjs.org/-/npm/v1/security/advisories/bulk (public package names/versions only)
+- The November announcement calls the first advisory High; its individual GitHub advisory and npm rate it Moderate. Package applicability is not proof that every exploit precondition is present in this app. No explicit Edge routes or use-cache/Cache Components usage was found in IAM Web's relevant configuration/source; the patch was installed regardless. Security checks were not suppressed.
+
+TEST RESULTS
+- IAM Worker: 37 tests passed, zero failed; tsc --noEmit passed; Wrangler deploy --dry-run passed (exit 0).
+- IAM Web: 36 tests passed, zero failed; tsc --noEmit passed; next build --webpack passed on 16.4.5 with no advisory warning (18 pages).
+- VNTEZ: 39 tests passed, zero failed across independently run suites: admin-session 1, backend-hardening 17, database-contract 8, protected-blog 1, session-security 12. All six monorepo typecheck tasks passed; Docs/Legal report zero errors/warnings/hints. Console production build with --webpack passed (39 pages).
+- SDK: typecheck, CJS/ESM/IIFE production builds, declaration/export checks and all 15 tests passed. SDK source was not changed.
+- Total: 127 passing tests. Added coverage includes forged email/profile privileges, global-to-app leakage, app-to-global leakage, wrong-scope role definitions, missing/failed memberships and permissions, current bans/deletions/anonymous identities, Auth outages, revocation during code exchange, HTTP status parity, disabled desktop mutations and approved-status bypass prevention.
+- Outage transport fixtures use immediate error responses to avoid Supabase retry delays; unit fixtures separately cover Auth 500/503 and thrown failures. Tests assert fail-closed responses rather than time-dependent retries.
+- git diff --check passes in all three edited repositories. Core policy copies are identical. Existing OAuth credential hashing/authentication, exact redirects, S256 PKCE, audience/issuer/algorithm checks, atomic RPC arguments, session sealing, cookie isolation, origin checks and database grant restrictions remain covered by the passing baseline suites.
+- Production builds use the baseline's established webpack workaround for this environment's Turbopack port-binding restriction. Unchanged VNTEZ Web/Docs/Legal builds were not repeated; baseline build results remain applicable to those unchanged applications.
+- No live database, account or token revocation mutation tests were executed. No database writes, schema changes, migrations, package publication or deployment occurred.
+
+UNRESOLVED SECURITY FINDINGS / RELEASE BLOCKERS
+1. Individual IAM access-token revocation is still unsupported. Existing JWTs carry no persistent revocation linkage/store, and IAM logout/local cookie deletion, a password change or upstream session signout does not by itself invalidate an already-issued IAM JWT. The default lifetime is one hour. Immediate per-token/session revocation needs an agreed trusted state mechanism and validation at each resource boundary; none was invented under the frozen database contract.
+2. Current account bans/deletions and app disablement are now enforced at UserInfo and code issuance, and membership changes are re-read on each resolution. A resource server that only verifies the JWT locally cannot observe those changes until token expiry/key invalidation. Live identity/permission checks are required where immediate enforcement is expected. A final lookup cannot eliminate every race with a subsequent account-state change.
+3. Supabase administrative sessions also need explicit live session-revocation acceptance testing: getUser/current account verification does not establish that every unexpired upstream access JWT is invalidated by signout. Supabase documents that signout cannot revoke an already-issued JWT before expiry (https://supabase.com/docs/reference/javascript/auth-signout; https://supabase.com/docs/guides/auth/sessions). Existing privilege gates now enforce current account state, but no new upstream session registry was queried or introduced.
+4. Live staged parity, real Auth ban/deletion propagation, exact production role definitions/scopes, deployment configuration and production grant/atomic-RPC behavior are not proven by mocks. The attached plan defines the release acceptance checks. In particular, global membership pointing at an app-scoped definition will now be denied and must be corrected through the authorized owner workflow, not through runtime fallback.
+5. Unsupported desktop persistence and automated request approval remain intentionally disabled, as requested. Blog counter atomicity remains deferred. These are deferred features rather than newly introduced security bypasses.
+
+Live integration plan: phase1c5-live-integration-plan.txt (prepared only; no live mutation executed).
+
+CHANGED FILES IN THIS PHASE (34 source/config/test files; prior uncommitted work preserved)
+- /home/hnamhocit/Workspace/workers/iam/src/security/identity.ts
+- /home/hnamhocit/Workspace/workers/iam/src/security/permissions.ts
+- /home/hnamhocit/Workspace/workers/iam/src/security/userinfo.ts
+- /home/hnamhocit/Workspace/workers/iam/src/security/exchange.ts
+- /home/hnamhocit/Workspace/workers/iam/src/security/admin.ts
+- /home/hnamhocit/Workspace/workers/iam-web/src/lib/security/identity.ts
+- /home/hnamhocit/Workspace/workers/iam-web/src/lib/security/permissions.ts
+- /home/hnamhocit/Workspace/workers/iam-web/src/lib/security/userinfo.ts
+- /home/hnamhocit/Workspace/workers/iam-web/src/lib/security/exchange.ts
+- /home/hnamhocit/Workspace/workers/iam-web/src/lib/security/admin.ts
+- /home/hnamhocit/Workspace/workers/iam/src/services/oauth.service.ts
+- /home/hnamhocit/Workspace/workers/iam/src/routes/oauth.route.ts
+- /home/hnamhocit/Workspace/workers/iam-web/src/app/oauth/userinfo/route.ts
+- /home/hnamhocit/Workspace/workers/iam-web/src/lib/oauth/actions.ts
+- /home/hnamhocit/Workspace/workers/iam-web/src/lib/app-actions.ts
+- /home/hnamhocit/Workspace/workers/iam-web/src/lib/supabase/admin.ts
+- /home/hnamhocit/Workspace/frontend/vntez/apps/console/lib/client-requests.ts
+- /home/hnamhocit/Workspace/workers/iam/src/services/permission.service.ts
+- /home/hnamhocit/Workspace/workers/iam/tests/scope-security.test.js
+- /home/hnamhocit/Workspace/workers/iam/tests/userinfo-security.test.js
+- /home/hnamhocit/Workspace/workers/iam/tests/permission-service-security.test.js
+- /home/hnamhocit/Workspace/workers/iam/tests/runtime-parity.test.js
+- /home/hnamhocit/Workspace/workers/iam/tests/protocol.test.js
+- /home/hnamhocit/Workspace/workers/iam/tests/runtime.test.js
+- /home/hnamhocit/Workspace/workers/iam/tests/security.test.js
+- /home/hnamhocit/Workspace/workers/iam-web/tests/scope-security.test.js
+- /home/hnamhocit/Workspace/workers/iam-web/tests/userinfo-security.test.js
+- /home/hnamhocit/Workspace/workers/iam-web/tests/desktop-disabled.test.js
+- /home/hnamhocit/Workspace/workers/iam-web/tests/protocol.test.js
+- /home/hnamhocit/Workspace/workers/iam-web/tests/runtime.test.js
+- /home/hnamhocit/Workspace/workers/iam-web/tests/security.test.js
+- /home/hnamhocit/Workspace/frontend/vntez/tests/database-contract.test.mjs
+- /home/hnamhocit/Workspace/workers/iam-web/package.json
+- /home/hnamhocit/Workspace/workers/iam-web/bun.lock

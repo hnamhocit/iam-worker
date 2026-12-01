@@ -1,7 +1,8 @@
+import { safeNavigationTarget } from "../security/navigation";
+import { normalizeTokenRequest, OAuthProtocolError, readTokenBody } from "../security/oauth";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { AppEnv } from "../types/bindings";
-import { TokenRequestSchema } from "../schemas/oauth.schema";
 import { OAuthService } from "../services/oauth.service";
 
 export const oauthRoutes = new Hono<AppEnv>();
@@ -22,35 +23,24 @@ oauthRoutes.get("/authorize", (c) => {
  * Hỗ trợ cả application/x-www-form-urlencoded (RFC chuẩn) và application/json
  */
 oauthRoutes.post("/token", async (c) => {
-  const contentType = c.req.header("content-type") || "";
-  let rawBody: Record<string, any> = {};
-
-  if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {
-    rawBody = await c.req.parseBody();
-  } else {
-    rawBody = await c.req.json().catch(() => ({}));
-  }
-
-  // Validate bằng Zod schema
-  const parseResult = TokenRequestSchema.safeParse(rawBody);
-  if (!parseResult.success) {
-    const firstErr = parseResult.error.issues[0]?.message || "Tham số không hợp lệ";
-    return c.json(
-      {
-        error: "invalid_request",
-        error_description: firstErr,
-      },
-      400,
-    );
-  }
-
+  c.header("Cache-Control", "no-store");
+  c.header("Pragma", "no-cache");
   try {
-    const tokenResult = await OAuthService.exchangeToken(c.env, parseResult.data);
-
+    const rawBody = await readTokenBody(c.req.raw);
+    const normalized = normalizeTokenRequest(rawBody, c.req.header("Authorization"));
+    const tokenResult = await OAuthService.exchangeToken(c.env, {
+      grant_type: "authorization_code", client_id: normalized.clientId,
+      client_secret: normalized.secret, code: normalized.code,
+      redirect_uri: normalized.redirectUri, code_verifier: normalized.verifier,
+    });
     c.header("Cache-Control", "no-store");
     c.header("Pragma", "no-cache");
     return c.json(tokenResult, 200);
   } catch (err: any) {
+    if (err instanceof OAuthProtocolError) {
+      if (err.status === 401) c.header("WWW-Authenticate", 'Basic realm="VNTEZ IAM"');
+      return c.json({ error: err.error, error_description: err.message }, err.status);
+    }
     if (err instanceof HTTPException) {
       return c.json(
         {
@@ -63,7 +53,7 @@ oauthRoutes.post("/token", async (c) => {
     return c.json(
       {
         error: "server_error",
-        error_description: err?.message || "Lỗi xử lý token",
+        error_description: "Token operation failed",
       },
       500,
     );
@@ -75,6 +65,8 @@ oauthRoutes.post("/token", async (c) => {
  * Hỗ trợ X-App-Id header hoặc ?app_id query param để trả về role/permission
  */
 const handleUserInfo = async (c: any) => {
+  c.header("Cache-Control", "no-store");
+  c.header("Pragma", "no-cache");
   const authHeader = c.req.header("Authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return c.json(
@@ -90,6 +82,7 @@ const handleUserInfo = async (c: any) => {
   
   // Lấy app_id từ X-App-Id header hoặc query param ?app_id
   const appId = c.req.header("X-App-Id") || c.req.query("app_id");
+  if (c.req.header("X-App-Id") && c.req.query("app_id") && c.req.header("X-App-Id") !== c.req.query("app_id")) return c.json({ error: "invalid_token" }, 401);
   
   try {
     const userInfo = await OAuthService.getUserInfo(c.env, token, appId);
@@ -98,8 +91,8 @@ const handleUserInfo = async (c: any) => {
     if (err instanceof HTTPException) {
       return c.json(
         {
-          error: "invalid_token",
-          error_description: err.message,
+          error: err.status === 503 ? "temporarily_unavailable" : "invalid_token",
+          error_description: "User information verification failed",
         },
         err.status,
       );
@@ -107,7 +100,7 @@ const handleUserInfo = async (c: any) => {
     return c.json(
       {
         error: "server_error",
-        error_description: err?.message || "Lỗi truy vấn userinfo",
+        error_description: "User information verification failed",
       },
       500,
     );
@@ -128,9 +121,8 @@ oauthRoutes.get("/logout", (c) => {
     c.req.query("return_to");
 
   const targetUrl = new URL("/auth/logout", webUrl);
-  if (redirectUrl) {
-    targetUrl.searchParams.set("redirect_url", redirectUrl);
-  }
+  const safe = safeNavigationTarget(redirectUrl, c.env.NEXT_PUBLIC_WEB_URL, c.env.NEXT_PUBLIC_IAM_ALLOWED_RETURN_URLS);
+  if (safe) targetUrl.searchParams.set("redirect_url", safe);
   return c.redirect(targetUrl.toString(), 302);
 });
 
@@ -145,7 +137,7 @@ oauthRoutes.post("/logout", async (c) => {
     {
       ok: true,
       message: "Đăng xuất thành công",
-      redirect_url: redirectUrl || null,
+      redirect_url: safeNavigationTarget(redirectUrl, c.env.NEXT_PUBLIC_WEB_URL, c.env.NEXT_PUBLIC_IAM_ALLOWED_RETURN_URLS),
     },
     200,
   );

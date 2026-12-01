@@ -1,0 +1,76 @@
+{
+  "reviewedDate": "2026-12-01",
+  "package": "@vntez/sdk",
+  "sourceVersion": "0.1.1",
+  "releaseTarget": "0.2.0",
+  "sourceVersionChanged": false,
+  "registry": {
+    "published_versions": [
+      "0.0.0-stage",
+      "0.1.0",
+      "0.1.1"
+    ],
+    "dist_tags": {
+      "latest": "0.1.1"
+    },
+    "candidate_0_2_0_available": true,
+    "published_0_1_1_exports": {
+      ".": {
+        "import": {
+          "types": "./dist/index.d.mts",
+          "default": "./dist/index.mjs"
+        },
+        "require": {
+          "types": "./dist/index.d.ts",
+          "default": "./dist/index.js"
+        }
+      }
+    },
+    "published_0_1_1_main": "./dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./server": {
+      "browser": null,
+      "import": {
+        "types": "./dist/server.d.mts",
+        "default": "./dist/server.mjs"
+      },
+      "require": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      }
+    }
+  },
+  "productionDependencies": {},
+  "dryRun": {
+    "unpackedSize": 87214,
+    "files": [
+      "LICENSE",
+      "README.md",
+      "dist/chunk-BFAYIE5H.mjs",
+      "dist/index.d.mts",
+      "dist/index.d.ts",
+      "dist/index.global.js",
+      "dist/index.js",
+      "dist/index.mjs",
+      "dist/oauth-BtK0gbZ5.d.mts",
+      "dist/oauth-BtK0gbZ5.d.ts",
+      "dist/server.d.mts",
+      "dist/server.d.ts",
+      "dist/server.js",
+      "dist/server.mjs",
+      "package.json"
+    ]
+  },
+  "publicationExecuted": false
+}

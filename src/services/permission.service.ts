@@ -1,3 +1,5 @@
+import { resolvePermissions } from "../security/permissions";
+import { requireActiveIdentity } from "../security/identity";
 import { HTTPException } from "hono/http-exception";
 import type { Bindings } from "../types/bindings";
 import type {
@@ -7,7 +9,7 @@ import type {
   ResourceDef,
   RoleDef,
 } from "../types/permissions";
-import { getSupabaseAdmin, isSupabaseConfigured } from "../utils/supabase";
+import { getSupabaseAdmin } from "../utils/supabase";
 
 // 1. Danh mục Actions chuẩn
 export const STANDARD_ACTIONS: ResourceAction[] = [
@@ -135,188 +137,70 @@ export class PermissionService {
    * Lấy danh sách Roles (kết hợp Built-in và Database Custom Roles)
    */
   static async listRoles(env: Bindings): Promise<RoleDef[]> {
-    if (!isSupabaseConfigured(env)) {
-      return [...DEFAULT_ROLES];
-    }
-
-    const supabase = getSupabaseAdmin(env);
-    const customRoles: RoleDef[] = [];
-
     try {
-      const { data: dbRoles, error: rolesErr } = await supabase
-        .from("iam_roles")
-        .select("id, name, description, is_system");
-
-      if (!rolesErr && dbRoles && dbRoles.length > 0) {
-        // Lấy danh sách permissions của từng role
-        const { data: dbPerms } = await supabase
-          .from("iam_role_permissions")
-          .select("role_id, permission");
-
-        const permsByRole = (dbPerms || []).reduce<Record<string, string[]>>((acc, item) => {
-          if (!acc[item.role_id]) acc[item.role_id] = [];
-          acc[item.role_id].push(item.permission);
-          return acc;
-        }, {});
-
-        for (const r of dbRoles) {
-          customRoles.push({
-            id: r.id,
-            name: r.name,
-            description: r.description || "",
-            is_system: Boolean(r.is_system),
-            permissions: permsByRole[r.id] || [],
-          });
-        }
-      }
-    } catch {
-      // Fallback nếu bảng chưa tạo trên Supabase
-    }
-
-    // Merge với default roles (ưu tiên custom nếu trùng ID)
-    const existingIds = new Set(customRoles.map((r) => r.id));
-    const merged = [...customRoles];
-    for (const def of DEFAULT_ROLES) {
-      if (!existingIds.has(def.id)) {
-        merged.push(def);
-      }
-    }
-
-    return merged;
+      const db = getSupabaseAdmin(env);
+      const { data: roles, error } = await db.from("iam_roles").select("id,name,description,app_id").is("app_id", null);
+      if (error || !Array.isArray(roles) || roles.some(r => r.app_id !== null)) throw new Error();
+      if (!roles.length) return [];
+      const ids = roles.map(r => r.id);
+      const { data: grants, error: grantError } = await db.from("iam_role_permissions").select("role_id,permission").in("role_id", ids);
+      if (grantError || !Array.isArray(grants) || grants.some(g => !ids.includes(g.role_id) || typeof g.permission !== "string")) throw new Error();
+      return roles.map(r => ({ id: r.id, name: r.name, description: r.description || "",
+        is_system: DEFAULT_ROLES.some(def => def.id === r.id),
+        permissions: grants.filter(g => g.role_id === r.id).map(g => g.permission) }));
+    } catch { throw new HTTPException(503, { message: "Trusted role resolution unavailable" }); }
   }
 
   /**
    * Tạo hoặc Cập nhật Role với danh sách Permission keys được tích chọn trên Ma trận
    */
   static async createOrUpdateRole(env: Bindings, input: CreateRoleInput & { id?: string }): Promise<RoleDef> {
-    const roleId = input.id || input.name.toLowerCase().replace(/[^a-z0-9]/g, "_");
-
-    if (isSupabaseConfigured(env)) {
-      const supabase = getSupabaseAdmin(env);
-      try {
-        // 1. Lưu hoặc update Role trong bảng iam_roles
-        const { error: roleErr } = await supabase
-          .from("iam_roles")
-          .upsert({
-            id: roleId,
-            name: input.name,
-            description: input.description || "",
-            updated_at: new Date().toISOString(),
-          });
-
-        if (roleErr) {
-          console.warn("[IAM PermissionService] Upsert role db error:", roleErr.message);
-        }
-
-        // 2. Xóa permissions cũ và thêm mới
-        await supabase.from("iam_role_permissions").delete().eq("role_id", roleId);
-
-        if (input.permissions && input.permissions.length > 0) {
-          const rows = input.permissions.map((p) => ({
-            role_id: roleId,
-            permission: p,
-          }));
-          await supabase.from("iam_role_permissions").insert(rows);
-        }
-      } catch (err: any) {
-        console.warn("[IAM PermissionService] Error saving to Supabase:", err.message);
-      }
-    }
-
-    return {
-      id: roleId,
-      name: input.name,
-      description: input.description || "",
-      is_system: false,
-      permissions: input.permissions || [],
-    };
+    const id = input.id || input.name.toLowerCase().replace(/[^a-z0-9]/g, "_");
+    const db = getSupabaseAdmin(env);
+    try {
+      const { data: existing, error } = await db.from("iam_roles").select("id,app_id").eq("id", id).maybeSingle();
+      if (error || (existing && existing.app_id !== null)) throw new Error();
+      const row = { id, name: input.name, description: input.description || "", app_id: null, updated_at: new Date().toISOString() };
+      assertWrite(existing ? await db.from("iam_roles").update(row).eq("id", id).is("app_id", null)
+        : await db.from("iam_roles").insert(row));
+      assertWrite(await db.from("iam_role_permissions").delete().eq("role_id", id));
+      if (input.permissions.length) assertWrite(await db.from("iam_role_permissions").insert(input.permissions.map(permission => ({ role_id: id, permission }))));
+      return { id, name: row.name, description: row.description, is_system: DEFAULT_ROLES.some(r => r.id === id), permissions: input.permissions };
+    } catch { throw new HTTPException(503, { message: "Global role write failed" }); }
   }
 
-  /**
-   * Xóa một Role (không cho xóa System Roles)
-   */
   static async deleteRole(env: Bindings, roleId: string): Promise<boolean> {
-    const isSystem = DEFAULT_ROLES.some((r) => r.id === roleId);
-    if (isSystem) {
-      throw new HTTPException(400, { message: `Không thể xóa Role hệ thống '${roleId}'` });
-    }
-
-    if (isSupabaseConfigured(env)) {
-      const supabase = getSupabaseAdmin(env);
-      try {
-        await supabase.from("iam_role_permissions").delete().eq("role_id", roleId);
-        await supabase.from("iam_roles").delete().eq("id", roleId);
-        await supabase.from("iam_user_roles").delete().eq("role_id", roleId);
-      } catch (err: any) {
-        throw new HTTPException(500, { message: `Lỗi xóa role: ${err.message}` });
-      }
-    }
-
-    return true;
+    if (DEFAULT_ROLES.some(r => r.id === roleId)) throw new HTTPException(400, { message: "System roles cannot be deleted" });
+    const db = getSupabaseAdmin(env);
+    try {
+      await assertGlobalRoles(db, [roleId]);
+      assertWrite(await db.from("iam_user_roles").delete().eq("role_id", roleId).is("app_id", null));
+      assertWrite(await db.from("iam_role_permissions").delete().eq("role_id", roleId));
+      assertWrite(await db.from("iam_roles").delete().eq("id", roleId).is("app_id", null));
+      return true;
+    } catch { throw new HTTPException(503, { message: "Global role deletion failed" }); }
   }
 
-  /**
-   * Gán danh sách Roles cho một User
-   */
   static async assignUserRoles(env: Bindings, userId: string, roleIds: string[]): Promise<string[]> {
-    if (isSupabaseConfigured(env)) {
-      const supabase = getSupabaseAdmin(env);
-      try {
-        await supabase.from("iam_user_roles").delete().eq("user_id", userId);
-
-        if (roleIds.length > 0) {
-          const rows = roleIds.map((rid) => ({
-            user_id: userId,
-            role_id: rid,
-          }));
-          await supabase.from("iam_user_roles").insert(rows);
-        }
-      } catch (err: any) {
-        console.warn("[IAM] DB error assigning user roles:", err.message);
-      }
-    }
-
-    return roleIds;
+    const db = getSupabaseAdmin(env);
+    try {
+      await requireActiveIdentity(db, userId);
+      await assertGlobalRoles(db, roleIds);
+      assertWrite(await db.from("iam_user_roles").delete().eq("user_id", userId).is("app_id", null));
+      if (roleIds.length) assertWrite(await db.from("iam_user_roles").insert([...new Set(roleIds)].map(role_id => ({ user_id: userId, role_id, app_id: null }))));
+      return [...new Set(roleIds)];
+    } catch { throw new HTTPException(503, { message: "Global role assignment failed" }); }
   }
 
   /**
    * Lấy tổng hợp toàn bộ quyền hạn (Flattened Permissions) của một User
    */
   static async getUserPermissions(env: Bindings, userId: string): Promise<{ roles: string[]; permissions: string[] }> {
-    let assignedRoleIds: string[] = ["member"]; // Default role
-
-    if (isSupabaseConfigured(env)) {
-      const supabase = getSupabaseAdmin(env);
-      try {
-        const { data, error } = await supabase
-          .from("iam_user_roles")
-          .select("role_id")
-          .eq("user_id", userId);
-
-        if (!error && data && data.length > 0) {
-          assignedRoleIds = data.map((d) => d.role_id);
-        }
-      } catch {
-        // Fallback
-      }
-    }
-
-    const allRoles = await this.listRoles(env);
-    const permsSet = new Set<string>();
-
-    for (const rid of assignedRoleIds) {
-      const found = allRoles.find((r) => r.id === rid);
-      if (found) {
-        for (const p of found.permissions) {
-          permsSet.add(p);
-        }
-      }
-    }
-
-    return {
-      roles: assignedRoleIds,
-      permissions: Array.from(permsSet),
-    };
+    try {
+      await requireActiveIdentity(getSupabaseAdmin(env), userId);
+      const access = await resolvePermissions(getSupabaseAdmin(env), userId, null);
+      return { roles: access.roles, permissions: access.permissions };
+    } catch { throw new HTTPException(503, { message: "Trusted permission resolution unavailable" }); }
   }
 
   /**
@@ -354,4 +238,16 @@ export class PermissionService {
 
     return false;
   }
+}
+
+function assertWrite(result: { error: unknown }): void {
+  if (result.error) throw new Error("Administrative database write failed");
+}
+
+async function assertGlobalRoles(db: ReturnType<typeof getSupabaseAdmin>, roleIds: string[]) {
+  const ids = [...new Set(roleIds)];
+  if (!ids.length) return;
+  const { data, error } = await db.from("iam_roles").select("id,app_id").in("id", ids);
+  if (error || !Array.isArray(data) || data.length !== ids.length || data.some(r => !ids.includes(r.id) || r.app_id !== null))
+    throw new Error("Global role definition required");
 }

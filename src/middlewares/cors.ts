@@ -38,7 +38,7 @@ export const customCors = (): MiddlewareHandler<AppEnv> => {
         return allowedList[0] || "https://vntez-id.vercel.app";
       },
       allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+      allowHeaders: ["Content-Type", "Authorization", "X-Requested-With", "X-App-Id"],
       exposeHeaders: ["Content-Length", "X-Request-Id"],
       maxAge: 86400,
       credentials: true,

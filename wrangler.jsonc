@@ -9,8 +9,9 @@
   "vars": {
     "ENVIRONMENT": "production",
     "NEXT_PUBLIC_SITE_URL": "https://iam.hnamhocit.workers.dev",
-    "NEXT_PUBLIC_WEB_URL": "https://vntez-id.vercel.app",
+    "NEXT_PUBLIC_WEB_URL": "https://vntez-iam.vercel.app",
+    "VNTEZ_JWT_ISSUER": "https://vntez-iam.vercel.app",
     "NEXT_PUBLIC_SUPABASE_URL": "https://stbswcnsitztbusqrdhi.supabase.co",
-    "ALLOWED_ORIGINS": "https://iam.hnamhocit.workers.dev,https://id.hnamhocit.workers.dev,https://vntez-id.vercel.app,http://localhost:3000,http://localhost:3001,http://localhost:3002"
+    "ALLOWED_ORIGINS": "https://iam.hnamhocit.workers.dev,https://id.hnamhocit.workers.dev,https://vntez-iam.vercel.app,http://localhost:3000,http://localhost:3001,http://localhost:3002"
   }
 }

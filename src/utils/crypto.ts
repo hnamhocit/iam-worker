@@ -35,40 +35,12 @@ export async function sha256Base64Url(text: string): Promise<string> {
 /**
  * Đối chiếu Client Secret (Hỗ trợ SHA-256 hash hoặc so khớp trực tiếp)
  */
-export async function verifyClientSecret(
-  providedSecret?: string,
-  storedHash?: string | null,
-): Promise<boolean> {
-  if (!providedSecret || !storedHash) return false;
-
-  const computedHash = await sha256Hex(providedSecret);
-  if (computedHash === storedHash) return true;
-
-  // Fallback so khớp plain nếu dev lưu secret chưa băm
-  return providedSecret === storedHash;
-}
+export { verifyCredential as verifyClientSecret } from "../security/credentials";
 
 /**
  * Kiểm tra tính hợp lệ của PKCE code_verifier đối chiếu với code_challenge
  */
-export async function verifyPkce(
-  verifier: string,
-  challenge: string,
-  method = "S256",
-): Promise<boolean> {
-  if (!verifier || !challenge) return false;
-
-  if (method === "plain") {
-    return verifier === challenge;
-  }
-
-  if (method === "S256") {
-    const computed = await sha256Base64Url(verifier);
-    return computed === challenge;
-  }
-
-  return false;
-}
+export { verifyS256 as verifyPkce } from "../security/oauth";
 
 /**
  * Sinh chuỗi ngẫu nhiên an toàn (Cryptographically Secure)

@@ -13,14 +13,12 @@ export function isSupabaseConfigured(env: Bindings): boolean {
 
 /**
  * Khởi tạo Supabase Admin Client scoped theo request environment bindings.
- * Sử dụng fallback key nếu chưa có secret để tránh throw exception lúc khởi tạo.
+ * Missing service-role configuration fails closed.
  */
 export function getSupabaseAdmin(env: Bindings): SupabaseClient {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL || "https://stbswcnsitztbusqrdhi.supabase.co";
-  const key =
-    env.SUPABASE_SERVICE_ROLE_KEY ||
-    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    "anon-placeholder-key-for-worker-initialization";
+  const url = env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("Supabase administrative configuration missing");
 
   return createClient(url, key, {
     auth: {

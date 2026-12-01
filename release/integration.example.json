@@ -1,0 +1,58 @@
+{
+  "environment": "staging",
+  "issuer": "https://iam-staging.example.invalid",
+  "runtimes": [
+    {
+      "name": "web",
+      "baseUrl": "http://localhost:3002"
+    },
+    {
+      "name": "worker",
+      "baseUrl": "http://localhost:8787"
+    }
+  ],
+  "clients": [
+    {
+      "id": "ani-vfx",
+      "type": "public",
+      "redirectUri": "http://localhost:3999/callback",
+      "expectedRoles": [
+        "reader"
+      ],
+      "expectedPermissions": [
+        "files:read:self"
+      ]
+    },
+    {
+      "id": "vntez",
+      "type": "confidential",
+      "secretEnv": "IAM_TEST_CLIENT_SECRET",
+      "redirectUri": "http://localhost:3999/callback",
+      "expectedRoles": [
+        "operator"
+      ],
+      "expectedPermissions": [
+        "clients:read:self"
+      ]
+    }
+  ],
+  "subjectEnv": "IAM_TEST_USER_ID",
+  "supabaseUrlEnv": "IAM_TEST_SUPABASE_URL",
+  "publishableKeyEnv": "IAM_TEST_PUBLISHABLE_KEY",
+  "authenticatedJwtEnv": "IAM_TEST_AUTHENTICATED_JWT",
+  "revoked": [
+    {
+      "kind": "banned",
+      "tokenEnv": "IAM_TEST_BANNED_ACCESS_TOKEN",
+      "clientId": "ani-vfx",
+      "subjectEnv": "IAM_TEST_BANNED_USER_ID"
+    },
+    {
+      "kind": "deleted",
+      "tokenEnv": "IAM_TEST_DELETED_ACCESS_TOKEN",
+      "clientId": "ani-vfx",
+      "subjectEnv": "IAM_TEST_DELETED_USER_ID"
+    }
+  ],
+  "disabledRemoteAppEnv": "IAM_TEST_DISABLED_REMOTE_APP_ID"
+}

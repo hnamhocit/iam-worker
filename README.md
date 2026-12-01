@@ -52,3 +52,5 @@ Thiết lập các secret nhạy cảm:
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 npx wrangler secret put VNTEZ_JWT_SECRET
 ```
+
+Shared IAM security status and owner-managed database workflow: [Security notes](../iam-web/SECURITY.md).

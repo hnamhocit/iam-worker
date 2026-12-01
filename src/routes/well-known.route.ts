@@ -26,7 +26,7 @@ wellKnownRoutes.get("/openid-configuration", (c) => {
       "none",
     ],
     claims_supported: ["sub", "iss", "aud", "exp", "email", "name", "avatar"],
-    code_challenge_methods_supported: ["S256", "plain"],
+    code_challenge_methods_supported: ["S256"],
     grant_types_supported: ["authorization_code"],
   };
 

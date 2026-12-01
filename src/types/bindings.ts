@@ -9,6 +9,7 @@ export interface Bindings {
   NEXT_PUBLIC_SITE_URL: string;
   NEXT_PUBLIC_WEB_URL?: string;
   ALLOWED_ORIGINS?: string;
+  NEXT_PUBLIC_IAM_ALLOWED_RETURN_URLS?: string;
 
   // Supabase Configuration
   NEXT_PUBLIC_SUPABASE_URL: string;
@@ -16,7 +17,8 @@ export interface Bindings {
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?: string;
 
   // JWT & Security Secrets
-  VNTEZ_JWT_SECRET: string;
+  VNTEZ_JWT_SECRET?: string;
+  VNTEZ_JWT_ISSUER: string;
   VNTEZ_JWT_PRIVATE_KEY?: string;
   VNTEZ_JWT_PUBLIC_KEY?: string;
 

@@ -11,11 +11,19 @@ import { clientsRoutes } from "./routes/clients.route";
 import { permissionsRoutes } from "./routes/permissions.route";
 import { configRoutes } from "./routes/config/remote-config.route";
 
+import { requireGlobalAdmin } from "./middlewares/admin";
+
 const app = new Hono<AppEnv>();
 
 // 1. Middlewares toàn cục
 app.use("*", requestLogger());
 app.use("*", customCors());
+
+// Protect the complete management namespaces, including future methods/routes.
+for (const prefix of ["/api/clients", "/api/apps", "/api/iam"]) {
+  app.use(prefix, requireGlobalAdmin);
+  app.use(`${prefix}/*`, requireGlobalAdmin);
+}
 
 // 2. Trang chủ - API Discovery (Pure JSON, No HTML)
 app.get("/", (c) => {
