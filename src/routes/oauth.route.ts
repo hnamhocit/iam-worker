@@ -27,12 +27,20 @@ oauthRoutes.post("/token", async (c) => {
   c.header("Pragma", "no-cache");
   try {
     const rawBody = await readTokenBody(c.req.raw);
-    const normalized = normalizeTokenRequest(rawBody, c.req.header("Authorization"));
-    const tokenResult = await OAuthService.exchangeToken(c.env, {
-      grant_type: "authorization_code", client_id: normalized.clientId,
-      client_secret: normalized.secret, code: normalized.code,
-      redirect_uri: normalized.redirectUri, code_verifier: normalized.verifier,
-    });
+    const tokenResult =
+      rawBody.grant_type === "refresh_token"
+        ? await OAuthService.refreshToken(c.env, rawBody, c.req.header("Authorization"))
+        : await OAuthService.exchangeToken(c.env, (() => {
+            const normalized = normalizeTokenRequest(rawBody, c.req.header("Authorization"));
+            return {
+              grant_type: "authorization_code" as const,
+              client_id: normalized.clientId,
+              client_secret: normalized.secret,
+              code: normalized.code,
+              redirect_uri: normalized.redirectUri,
+              code_verifier: normalized.verifier,
+            };
+          })());
     c.header("Cache-Control", "no-store");
     c.header("Pragma", "no-cache");
     return c.json(tokenResult, 200);
@@ -109,6 +117,22 @@ const handleUserInfo = async (c: any) => {
 
 oauthRoutes.get("/userinfo", handleUserInfo);
 oauthRoutes.post("/userinfo", handleUserInfo);
+
+oauthRoutes.post("/revoke", async (c) => {
+  c.header("Cache-Control", "no-store");
+  c.header("Pragma", "no-cache");
+  try {
+    const rawBody = await readTokenBody(c.req.raw);
+    const token = typeof rawBody.token === "string" ? rawBody.token.trim() : "";
+    const clientId = typeof rawBody.client_id === "string" ? rawBody.client_id.trim() : undefined;
+    if (token) {
+      await OAuthService.revokeToken(c.env, token, clientId);
+    }
+  } catch {
+    // Per RFC 7009, revocation returns 200 even for unknown/invalid tokens
+  }
+  return c.json({ ok: true }, 200);
+});
 
 /**
  * GET/POST /oauth/logout: Endpoint đăng xuất tập trung OpenID Connect RP-Initiated Logout

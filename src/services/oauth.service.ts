@@ -2,6 +2,11 @@ import { resolveUserInfo } from "../security/userinfo";
 import { SecurityResolutionError } from "../security/identity";
 import { exchangeAuthorizationCode } from "../security/exchange";
 import { normalizeTokenRequest } from "../security/oauth";
+import {
+  exchangeRefreshToken,
+  normalizeRefreshRequest,
+  revokeRefreshToken,
+} from "../security/refresh-tokens";
 import { HTTPException } from "hono/http-exception";
 import type { Bindings } from "../types/bindings";
 import type { TokenRequestInput } from "../schemas/oauth.schema";
@@ -23,6 +28,26 @@ export class OAuthService {
   ): Promise<TokenResponse> {
     return exchangeAuthorizationCode(getSupabaseAdmin(env), normalizeTokenRequest(input),
       (userId, clientId) => signAccessToken(env, { userId, clientId }));
+  }
+
+  static async refreshToken(
+    env: Bindings,
+    rawBody: Record<string, unknown>,
+    authorization?: string | null,
+  ): Promise<TokenResponse> {
+    return exchangeRefreshToken(
+      getSupabaseAdmin(env),
+      normalizeRefreshRequest(rawBody, authorization),
+      (userId, clientId) => signAccessToken(env, { userId, clientId }),
+    );
+  }
+
+  static async revokeToken(
+    env: Bindings,
+    token: string,
+    clientId?: string,
+  ): Promise<void> {
+    await revokeRefreshToken(getSupabaseAdmin(env), token, clientId);
   }
 
   /**

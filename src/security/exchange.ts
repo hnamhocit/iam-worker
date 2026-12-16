@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { AUTH_CLIENT_FIELDS, assertClientSecurity } from "./clients";
 import { verifyCredential } from "./credentials";
 import { normalizeTokenRequest, OAuthProtocolError, redirectMatches, verifyS256 } from "./oauth";
+import { issueRefreshToken, recordWorkerAuditLog } from "./refresh-tokens";
 
 export async function exchangeAuthorizationCode(
   db: SupabaseClient,
@@ -49,5 +50,23 @@ export async function exchangeAuthorizationCode(
     throw new OAuthProtocolError("invalid_grant", "Authorization code already consumed or no longer valid");
   await verifyIdentity();
   const signed = await issue(record.user_id, input.clientId);
-  return { access_token: signed.accessToken, token_type: "Bearer" as const, expires_in: signed.expiresIn, scope: "openid profile email" };
+  const refreshToken = await issueRefreshToken(db, {
+    userId: record.user_id,
+    clientId: input.clientId,
+    scope: "openid profile email",
+  });
+  await recordWorkerAuditLog(db, {
+    actorId: record.user_id,
+    appId: input.clientId,
+    action: "oauth.token.issued",
+    targetType: "oauth_code",
+    targetId: input.clientId,
+  });
+  return {
+    access_token: signed.accessToken,
+    ...(refreshToken ? { refresh_token: refreshToken } : {}),
+    token_type: "Bearer" as const,
+    expires_in: signed.expiresIn,
+    scope: "openid profile email",
+  };
 }
