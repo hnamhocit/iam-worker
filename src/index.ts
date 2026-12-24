@@ -45,6 +45,7 @@ app.get("/", (c) => {
       jwks: `${issuer}/.well-known/jwks.json`,
       token: `${issuer}/oauth/token`,
       userinfo: `${issuer}/oauth/userinfo`,
+      analytics_authorize: `${issuer}/oauth/analytics/authorize`,
       authorize: `${issuer}/oauth/authorize`,
       logout: `${issuer}/oauth/logout`,
       clients: `${issuer}/api/clients`,

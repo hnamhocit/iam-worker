@@ -1,6 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SecurityResolutionError } from "./identity";
 
+export function hasPermission(permissions: string[], required: string): boolean {
+  return permissions.some((granted) => {
+    if (granted === required || granted === "*" || granted === "*:*") return true;
+    const grantedParts = granted.split(":");
+    const requiredParts = required.split(":");
+    return grantedParts.length === requiredParts.length &&
+      grantedParts.every((part, index) => part === "*" || part === requiredParts[index]);
+  });
+}
+
 /** Scope comes from a verified token audience, or an explicit internal global-management call. */
 export async function resolvePermissions(db: SupabaseClient, userId: string, appId: string | null) {
   try {

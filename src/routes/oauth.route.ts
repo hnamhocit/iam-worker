@@ -115,6 +115,33 @@ const handleUserInfo = async (c: any) => {
   }
 };
 
+oauthRoutes.post("/analytics/authorize", async (c) => {
+  c.header("Cache-Control", "no-store");
+  c.header("Pragma", "no-cache");
+
+  const authorization = c.req.header("Authorization")?.trim() ?? "";
+  const token = /^Bearer\s+([^\s]+)$/i.exec(authorization)?.[1];
+  if (!token) return c.json({ error: "unauthorized" }, 401);
+
+  const body = await c.req.json().catch(() => null) as { app_id?: unknown; action?: unknown } | null;
+  const appId = typeof body?.app_id === "string" ? body.app_id : "";
+  const action = body?.action;
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(appId) || (action !== "read" && action !== "write")) {
+    return c.json({ error: "invalid_request" }, 400);
+  }
+
+  try {
+    const allowed = await OAuthService.authorizeAppAnalytics(c.env, token, appId, action);
+    return c.json({ allowed });
+  } catch (error) {
+    if (error instanceof HTTPException) {
+      const status = error.status === 401 ? 401 : error.status === 403 ? 403 : 503;
+      return c.json({ error: status === 401 ? "invalid_token" : "temporarily_unavailable" }, status);
+    }
+    return c.json({ error: "temporarily_unavailable" }, 503);
+  }
+});
+
 oauthRoutes.get("/userinfo", handleUserInfo);
 oauthRoutes.post("/userinfo", handleUserInfo);
 

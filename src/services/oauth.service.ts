@@ -1,5 +1,6 @@
 import { resolveUserInfo } from "../security/userinfo";
 import { SecurityResolutionError } from "../security/identity";
+import { canAccessAppAnalytics } from "../security/app-analytics-access";
 import { exchangeAuthorizationCode } from "../security/exchange";
 import { normalizeTokenRequest } from "../security/oauth";
 import {
@@ -18,6 +19,24 @@ import { getSupabaseAdmin } from "../utils/supabase";
 import { signAccessToken, verifyAccessToken } from "../utils/jwt";
 
 export class OAuthService {
+  static async authorizeAppAnalytics(
+    env: Bindings,
+    token: string,
+    appId: string,
+    action: "read" | "write",
+  ): Promise<boolean> {
+    const claims = await verifyAccessToken(env, token, "vntez").catch(() => {
+      throw new HTTPException(401, { message: "Access token is invalid" });
+    });
+
+    try {
+      return await canAccessAppAnalytics(getSupabaseAdmin(env), claims.sub, appId, action);
+    } catch (error) {
+      const status = error instanceof SecurityResolutionError ? error.status : 503;
+      throw new HTTPException(status, { message: "Analytics permission verification failed" });
+    }
+  }
+
   /**
    * Đổi Authorization Code lấy Access Token
    * Hỗ trợ cả app_id (mới) và client_id (legacy)
